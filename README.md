@@ -1,7 +1,23 @@
 # PQ WireGuard experiments
 
 This repository contains an experimental implementation of PQ WireGuard
-accompanying the submission to IEEE S&P.
+accompanying the IEEE S&P paper. Please cite our paper if you use this software:
+
+```bibtex
+@inproceedings{SP:HKNW26,
+  title = {Revisiting {PQ} {W}ire{G}uard: {A} Comprehensive Security Analysis With a New Design Using {R}einforced {KEM}s},
+  author = {
+    Keitaro Hashimoto and
+    Shuichi Katsumata and
+    Guilhem Niot and
+    Thom Wiggers
+  },
+  booktitle = {{IEEE} Security \& Privacy 2026},
+  pages = {To Appear},
+  year = {2026},
+  url = {https://eprint.iacr.org/2025/1458},
+}
+```
 
 **THIS IS EXPERIMENTAL ACADEMIC SOFTWARE AND NOT FIT FOR ANYTHING BUT BENCHMARKING.**
 
@@ -13,7 +29,7 @@ accompanying the submission to IEEE S&P.
 This folder is based on the WireGuard kernel module that was available for compatibility reasons before WireGuard was included in all mainline Linux kernel versions. We have backported the latest WireGuard code to this repository, so that we can build WireGuard out-of-tree easily.
 
 There are links to the `kems` and `rkems` folders that contain the implementations of KEMs and RKEM.<br>
-WireGuard is GPLv2-licensed.
+WireGuard itself is GPLv2-licensed.
 
 #### Upstreams:
 * **WireGuard** https://git.kernel.org/pub/scm/linux/kernel/git/netdev/net.git/tree/drivers/net/wireguard?id=cf517ac16ad96f3953d65ea198c0b310a1ffa14f
