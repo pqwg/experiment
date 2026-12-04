@@ -6,7 +6,15 @@ cmd_include_path_prefix := $(src)
 endif
 
 ccflags-y += -I$(cmd_include_path_prefix) -Wno-declaration-after-statement
-ccflags-y += -msse -mavx -mavx2 -isystem $(shell $(CC) -print-file-name=include)
+# SIMD flags are scoped per object (ccflags-y would apply them to the whole
+# module, letting the compiler emit AVX in code that runs outside
+# kernel_fpu_begin()/kernel_fpu_end()). These objects run only inside kem.c's
+# FPU sections; kem.o (randombytes, FPU bracketing) and fips202.o stay scalar.
+pqwg_mceliece_simd_objs := benes.o bm.o decrypt.o encrypt.o fft.o fft_tr.o gf.o mcbuf.o \
+	int32_minmax_x86.o int32_sort.o operations.o uint32_sort.o vec256.o vec128.o
+$(foreach o,$(pqwg_mceliece_simd_objs),$(eval CFLAGS_kems/mceliece/$(o) += -msse -mavx -mavx2))
+# The WireGuard core includes kem.h -> mcbuf/vec headers (<immintrin.h> types)
+ccflags-y += -isystem $(shell $(CC) -print-file-name=include)
 
 wireguard-y += kems/mceliece/benes.o kems/mceliece/bm.o kems/mceliece/consts.o 
 wireguard-y += kems/mceliece/decrypt.o kems/mceliece/encrypt.o  kems/mceliece/mcbuf.o
