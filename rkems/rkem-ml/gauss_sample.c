@@ -693,14 +693,19 @@ static int gauss_sample(const uint32_t *gauss_table, size_t table_len, const uin
     z = 0;
     for (u = 0; u < table_len / sizeof(uint32_t); u += 3)
     {
-        uint64_t w0, w1, w2, cc;
+        uint32_t w0, w1, w2, cc;
 
+        /*
+         * Constant-time 72-bit comparison v < w over 24-bit limbs: all
+         * operands are < 2^24, so a borrow sets bit 31 of the 32-bit
+         * difference.
+         */
         w0 = gauss_table[u + 2];
         w1 = gauss_table[u + 1];
         w2 = gauss_table[u + 0];
-        cc = (v0 - w0) >> 24;
-        cc = (v1 - w1 - cc) >> 24;
-        cc = (v2 - w2 - cc) >> 24;
+        cc = (v0 - w0) >> 31;
+        cc = (v1 - w1 - cc) >> 31;
+        cc = (v2 - w2 - cc) >> 31;
         z += (int)cc;
     }
 
