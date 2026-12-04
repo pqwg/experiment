@@ -1,2 +1,4 @@
 *.key
 *.pub
+.obj/
+wg
