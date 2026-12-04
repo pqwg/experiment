@@ -25,7 +25,7 @@ CFLAGS=-O3 -Wframe-larger-than=2048 -Wall -Wextra -Wmissing-prototypes -Wredunda
 LDFLAGS=
 
 SOURCES= indcpa.c kem.c ntt.c poly.c polyvec.c reduce.c verify.c symmetric-shake.c randombytes.c rkem.c gauss_sample.c common/fips202.c
-HEADERS= api.h indcpa.h kem.h ntt.h params.h poly.h polyvec.h reduce.h symmetric.h verify.h randombytes.h rkem.h gauss_sample.h
+HEADERS= workspace.h api.h indcpa.h kem.h ntt.h params.h poly.h polyvec.h reduce.h symmetric.h verify.h randombytes.h rkem.h gauss_sample.h
 
 test: test.c $(HEADERS) $(SOURCES)
 	$(CC) $(CFLAGS) -o $@ test.c $(SOURCES) $(LDFLAGS)

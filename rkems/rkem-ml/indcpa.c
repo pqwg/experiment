@@ -12,6 +12,7 @@
 #else
 #include <string.h>
 #endif
+#include "workspace.h"
 
 /*************************************************
 * Name:        pack_pk
@@ -265,7 +266,13 @@ static void gen_matrix_element(poly *a, const uint8_t seed[KYBER_SYMBYTES], unsi
 *              - const uint8_t *coins: pointer to input randomness
 *                             (of length KYBER_SYMBYTES bytes)
 **************************************************/
-void PQCLEAN_MLKEM512_CLEAN_indcpa_keypair_derand(uint8_t pk[KYBER_INDCPA_PUBLICKEYBYTES],
+struct rebar_keypair_derand_ws {
+    polyvecEll skpv;
+    polyvecK pkpv;
+    poly aEl, e, t;
+};
+
+int PQCLEAN_MLKEM512_CLEAN_indcpa_keypair_derand(uint8_t pk[KYBER_INDCPA_PUBLICKEYBYTES],
         uint8_t sk[KYBER_INDCPA_SECRETKEYBYTES],
         const uint8_t coins[KYBER_SYMBYTES]) {
     unsigned int i, j;
@@ -273,49 +280,58 @@ void PQCLEAN_MLKEM512_CLEAN_indcpa_keypair_derand(uint8_t pk[KYBER_INDCPA_PUBLIC
     const uint8_t *publicseed = buf;
     const uint8_t *noiseseed = buf + KYBER_SYMBYTES;
     uint8_t nonce = 0;
-    polyvecEll skpv;
-    polyvecK pkpv;
-    poly aEl, e;
+    struct rebar_keypair_derand_ws *w = rebar_ws_alloc(sizeof(*w));
+
+    if (!w) {
+        return -1;
+    }
 
     memcpy(buf, coins, KYBER_SYMBYTES);
     buf[KYBER_SYMBYTES] = KYBER_K;
     hash_g(buf, buf, KYBER_SYMBYTES + 1);
 
     for (i = 0; i < KYBER_ELL; i++) {
-        sample_sk_poly(&skpv.vec[i], noiseseed, nonce++);
+        sample_sk_poly(&w->skpv.vec[i], noiseseed, nonce++);
     }
 
-    PQCLEAN_MLKEM512_CLEAN_polyvecEll_ntt(&skpv);
+    PQCLEAN_MLKEM512_CLEAN_polyvecEll_ntt(&w->skpv);
 
     // matrix-vector multiplication
     for (i = 0; i < KYBER_K; i++) {
-        poly t;
-
-        gen_matrix_element(&aEl, publicseed, i, 0);
-        PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&pkpv.vec[i], &skpv.vec[0], &aEl);
+        gen_matrix_element(&w->aEl, publicseed, i, 0);
+        PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&w->pkpv.vec[i], &w->skpv.vec[0], &w->aEl);
         for (j = 1; j < KYBER_ELL; j++) {
-            gen_matrix_element(&aEl, publicseed, i, j);
-            PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&t, &skpv.vec[j], &aEl);
-            PQCLEAN_MLKEM512_CLEAN_poly_add(&pkpv.vec[i], &pkpv.vec[i], &t);
+            gen_matrix_element(&w->aEl, publicseed, i, j);
+            PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&w->t, &w->skpv.vec[j], &w->aEl);
+            PQCLEAN_MLKEM512_CLEAN_poly_add(&w->pkpv.vec[i], &w->pkpv.vec[i], &w->t);
         }
-        PQCLEAN_MLKEM512_CLEAN_poly_reduce(&pkpv.vec[i]);
+        PQCLEAN_MLKEM512_CLEAN_poly_reduce(&w->pkpv.vec[i]);
     }
 
     // contrary to Kyber, as we compress rpk, we do not store public keys in NTT domain
-    PQCLEAN_MLKEM512_CLEAN_polyvecK_invntt_tomont(&pkpv);
+    PQCLEAN_MLKEM512_CLEAN_polyvecK_invntt_tomont(&w->pkpv);
 
     // Sample and add MLWE error
     for (i = 0; i < KYBER_K; i++) {
-        sample_sk_poly(&e, noiseseed, nonce++);
-        PQCLEAN_MLKEM512_CLEAN_poly_add(&pkpv.vec[i], &pkpv.vec[i], &e);
+        sample_sk_poly(&w->e, noiseseed, nonce++);
+        PQCLEAN_MLKEM512_CLEAN_poly_add(&w->pkpv.vec[i], &w->pkpv.vec[i], &w->e);
     }
-    PQCLEAN_MLKEM512_CLEAN_polyvecK_reduce(&pkpv);
+    PQCLEAN_MLKEM512_CLEAN_polyvecK_reduce(&w->pkpv);
 
-    pack_sk(sk, &skpv);
-    pack_pk(pk, &pkpv, publicseed);
+    pack_sk(sk, &w->skpv);
+    pack_pk(pk, &w->pkpv, publicseed);
+
+    rebar_ws_free(w, sizeof(*w));
+    return 0;
 }
 
-void PQCLEAN_MLKEM512_CLEAN_indcpa_rkeypair_derand(const uint8_t pk[KYBER_INDCPA_PUBLICKEYBYTES],
+struct rebar_rkeypair_derand_ws {
+    polyvecEll skpv;
+    polyvecK pkpv;
+    poly aEl, e, t;
+};
+
+int PQCLEAN_MLKEM512_CLEAN_indcpa_rkeypair_derand(const uint8_t pk[KYBER_INDCPA_PUBLICKEYBYTES],
         uint8_t rpk[KYBER_INDCPA_RPUBLICKEYBYTES],
         uint8_t rsk[KYBER_INDCPA_SECRETKEYBYTES],
         const uint8_t coins[KYBER_SYMBYTES]) {
@@ -323,42 +339,45 @@ void PQCLEAN_MLKEM512_CLEAN_indcpa_rkeypair_derand(const uint8_t pk[KYBER_INDCPA
     const uint8_t *publicseed = pk + KYBER_POLYVECKBYTES;
     const uint8_t *noiseseed = coins;
     uint8_t nonce = 0;
-    polyvecEll skpv;
-    polyvecK pkpv;
-    poly aEl, e;
+    struct rebar_rkeypair_derand_ws *w = rebar_ws_alloc(sizeof(*w));
 
-    for (i = 0; i < KYBER_ELL; i++) {
-        sample_sk_poly(&skpv.vec[i], noiseseed, nonce++);
+    if (!w) {
+        return -1;
     }
 
-    PQCLEAN_MLKEM512_CLEAN_polyvecEll_ntt(&skpv);
+    for (i = 0; i < KYBER_ELL; i++) {
+        sample_sk_poly(&w->skpv.vec[i], noiseseed, nonce++);
+    }
+
+    PQCLEAN_MLKEM512_CLEAN_polyvecEll_ntt(&w->skpv);
 
     // matrix-vector multiplication
     for (i = 0; i < KYBER_K; i++) {
-        poly t;
-
-        gen_matrix_element(&aEl, publicseed, i, 0);
-        PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&pkpv.vec[i], &skpv.vec[0], &aEl);
+        gen_matrix_element(&w->aEl, publicseed, i, 0);
+        PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&w->pkpv.vec[i], &w->skpv.vec[0], &w->aEl);
         for (j = 1; j < KYBER_ELL; j++) {
-            gen_matrix_element(&aEl, publicseed, i, j);
-            PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&t, &skpv.vec[j], &aEl);
-            PQCLEAN_MLKEM512_CLEAN_poly_add(&pkpv.vec[i], &pkpv.vec[i], &t);
+            gen_matrix_element(&w->aEl, publicseed, i, j);
+            PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&w->t, &w->skpv.vec[j], &w->aEl);
+            PQCLEAN_MLKEM512_CLEAN_poly_add(&w->pkpv.vec[i], &w->pkpv.vec[i], &w->t);
         }
-        PQCLEAN_MLKEM512_CLEAN_poly_reduce(&pkpv.vec[i]);
+        PQCLEAN_MLKEM512_CLEAN_poly_reduce(&w->pkpv.vec[i]);
     }
 
     // contrary to Kyber, as we compress rpk, we do not store public keys in NTT domain
-    PQCLEAN_MLKEM512_CLEAN_polyvecK_invntt_tomont(&pkpv);
+    PQCLEAN_MLKEM512_CLEAN_polyvecK_invntt_tomont(&w->pkpv);
 
     // Sample and add MLWE error
     for (i = 0; i < KYBER_K; i++) {
-        sample_sk_poly(&e, noiseseed, nonce++);
-        PQCLEAN_MLKEM512_CLEAN_poly_add(&pkpv.vec[i], &pkpv.vec[i], &e);
+        sample_sk_poly(&w->e, noiseseed, nonce++);
+        PQCLEAN_MLKEM512_CLEAN_poly_add(&w->pkpv.vec[i], &w->pkpv.vec[i], &w->e);
     }
-    PQCLEAN_MLKEM512_CLEAN_polyvecK_reduce(&pkpv);
+    PQCLEAN_MLKEM512_CLEAN_polyvecK_reduce(&w->pkpv);
 
-    pack_sk(rsk, &skpv);
-    pack_rpk(rpk, &pkpv);
+    pack_sk(rsk, &w->skpv);
+    pack_rpk(rpk, &w->pkpv);
+
+    rebar_ws_free(w, sizeof(*w));
+    return 0;
 }
 
 
@@ -378,7 +397,13 @@ void PQCLEAN_MLKEM512_CLEAN_indcpa_rkeypair_derand(const uint8_t pk[KYBER_INDCPA
 *                                      (of length KYBER_SYMBYTES) to deterministically
 *                                      generate all randomness
 **************************************************/
-void PQCLEAN_MLKEM512_CLEAN_indcpa_enc(uint8_t c[KYBER_INDCPA_BYTES],
+struct rebar_enc_ws {
+    polyvecK sp, pkpv;
+    polyvecEll b;
+    poly vstatic, veph, k, aEl, e, t;
+};
+
+int PQCLEAN_MLKEM512_CLEAN_indcpa_enc(uint8_t c[KYBER_INDCPA_BYTES],
                                        const uint8_t mu[KYBER_INDCPA_MSGBYTES],
                                        const uint8_t mur[KYBER_INDCPA_MSGBYTES],
                                        const uint8_t pk[KYBER_INDCPA_PUBLICKEYBYTES],
@@ -388,75 +413,77 @@ void PQCLEAN_MLKEM512_CLEAN_indcpa_enc(uint8_t c[KYBER_INDCPA_BYTES],
     unsigned int i, j;
     uint8_t seed[KYBER_SYMBYTES];
     uint8_t nonce = 0;
-    polyvecK sp, pkpv;
-    polyvecEll b;
-    poly vstatic, veph, k, aEl, e;
     uint8_t delta[KYBER_CTEPHBYTES];
+    struct rebar_enc_ws *w = rebar_ws_alloc(sizeof(*w));
 
-    unpack_pk(&pkpv, seed, pk);
-    PQCLEAN_MLKEM512_CLEAN_polyvecK_ntt(&pkpv);
-
-    for (i = 0; i < KYBER_K; i++) {
-        sample_r_poly(sp.vec + i, coins, nonce++);
+    if (!w) {
+        return -1;
     }
 
-    PQCLEAN_MLKEM512_CLEAN_polyvecK_ntt(&sp);
+    unpack_pk(&w->pkpv, seed, pk);
+    PQCLEAN_MLKEM512_CLEAN_polyvecK_ntt(&w->pkpv);
+
+    for (i = 0; i < KYBER_K; i++) {
+        sample_r_poly(w->sp.vec + i, coins, nonce++);
+    }
+
+    PQCLEAN_MLKEM512_CLEAN_polyvecK_ntt(&w->sp);
 
     // matrix-vector multiplication
     for (i = 0; i < KYBER_ELL; i++) {
-        poly t;
-
         // Tranpose of public matrix A
-        gen_matrix_element(&aEl, seed, 0, i);
-        PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&b.vec[i], &sp.vec[0], &aEl);
+        gen_matrix_element(&w->aEl, seed, 0, i);
+        PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&w->b.vec[i], &w->sp.vec[0], &w->aEl);
         for (j = 1; j < KYBER_K; j++) {
-            gen_matrix_element(&aEl, seed, j, i);
-            PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&t, &sp.vec[j], &aEl);
-            PQCLEAN_MLKEM512_CLEAN_poly_add(&b.vec[i], &b.vec[i], &t);
+            gen_matrix_element(&w->aEl, seed, j, i);
+            PQCLEAN_MLKEM512_CLEAN_poly_basemul_montgomery(&w->t, &w->sp.vec[j], &w->aEl);
+            PQCLEAN_MLKEM512_CLEAN_poly_add(&w->b.vec[i], &w->b.vec[i], &w->t);
         }
-        PQCLEAN_MLKEM512_CLEAN_poly_reduce(&b.vec[i]);
+        PQCLEAN_MLKEM512_CLEAN_poly_reduce(&w->b.vec[i]);
     }
 
-    PQCLEAN_MLKEM512_CLEAN_polyvecEll_invntt_tomont(&b);
+    PQCLEAN_MLKEM512_CLEAN_polyvecEll_invntt_tomont(&w->b);
     // Sample and add MLWE error
     for (i = 0; i < KYBER_ELL; i++)
     {
-        sample_r_poly(&e, coins, nonce++);
-        PQCLEAN_MLKEM512_CLEAN_poly_add(&b.vec[i], &b.vec[i], &e);
+        sample_r_poly(&w->e, coins, nonce++);
+        PQCLEAN_MLKEM512_CLEAN_poly_add(&w->b.vec[i], &w->b.vec[i], &w->e);
     }
-    PQCLEAN_MLKEM512_CLEAN_polyvecEll_reduce(&b);
+    PQCLEAN_MLKEM512_CLEAN_polyvecEll_reduce(&w->b);
 
     // Sample static ciphertext
-    sample_noise_poly(&e, coins, nonce++);
-    PQCLEAN_MLKEM512_CLEAN_polyvecK_basemul_acc_montgomery(&vstatic, &pkpv, &sp);
+    sample_noise_poly(&w->e, coins, nonce++);
+    PQCLEAN_MLKEM512_CLEAN_polyvecK_basemul_acc_montgomery(&w->vstatic, &w->pkpv, &w->sp);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_invntt_tomont(&vstatic);
+    PQCLEAN_MLKEM512_CLEAN_poly_invntt_tomont(&w->vstatic);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_add(&vstatic, &vstatic, &e);
+    PQCLEAN_MLKEM512_CLEAN_poly_add(&w->vstatic, &w->vstatic, &w->e);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_frommsg(&k, mu);
-    PQCLEAN_MLKEM512_CLEAN_poly_add(&vstatic, &vstatic, &k);
-    PQCLEAN_MLKEM512_CLEAN_poly_reduce(&vstatic);
+    PQCLEAN_MLKEM512_CLEAN_poly_frommsg(&w->k, mu);
+    PQCLEAN_MLKEM512_CLEAN_poly_add(&w->vstatic, &w->vstatic, &w->k);
+    PQCLEAN_MLKEM512_CLEAN_poly_reduce(&w->vstatic);
 
     // Sample ephemeral ciphertext
-    sample_r_poly(&e, coins, nonce++);
+    sample_r_poly(&w->e, coins, nonce++);
 
-    unpack_rpk(&pkpv, rpk);
-    PQCLEAN_MLKEM512_CLEAN_polyvecK_ntt(&pkpv);
-    PQCLEAN_MLKEM512_CLEAN_polyvecK_basemul_acc_montgomery(&veph, &pkpv, &sp);
+    unpack_rpk(&w->pkpv, rpk);
+    PQCLEAN_MLKEM512_CLEAN_polyvecK_ntt(&w->pkpv);
+    PQCLEAN_MLKEM512_CLEAN_polyvecK_basemul_acc_montgomery(&w->veph, &w->pkpv, &w->sp);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_invntt_tomont(&veph);
+    PQCLEAN_MLKEM512_CLEAN_poly_invntt_tomont(&w->veph);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_add(&veph, &veph, &e);
+    PQCLEAN_MLKEM512_CLEAN_poly_add(&w->veph, &w->veph, &w->e);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_frommsg(&k, mur);
-    PQCLEAN_MLKEM512_CLEAN_poly_add(&veph, &veph, &k);
+    PQCLEAN_MLKEM512_CLEAN_poly_frommsg(&w->k, mur);
+    PQCLEAN_MLKEM512_CLEAN_poly_add(&w->veph, &w->veph, &w->k);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_reduce(&veph);
+    PQCLEAN_MLKEM512_CLEAN_poly_reduce(&w->veph);
 
     prf(delta, KYBER_CTEPHBYTES, mu, 'd');
-    pack_ciphertext(c, &b, &vstatic, &veph, delta);
+    pack_ciphertext(c, &w->b, &w->vstatic, &w->veph, delta);
 
+    rebar_ws_free(w, sizeof(*w));
+    return 0;
 }
 
 /*************************************************
@@ -472,39 +499,50 @@ void PQCLEAN_MLKEM512_CLEAN_indcpa_enc(uint8_t c[KYBER_INDCPA_BYTES],
 *              - const uint8_t *sk: pointer to input secret key
 *                                   (of length KYBER_INDCPA_SECRETKEYBYTES)
 **************************************************/
-void PQCLEAN_MLKEM512_CLEAN_indcpa_dec(uint8_t mu[KYBER_INDCPA_MSGBYTES], uint8_t mur[KYBER_INDCPA_MSGBYTES],
+struct rebar_dec_ws {
+    polyvecEll b, skpv, rskpv;
+    poly vstatic, veph, mp;
+};
+
+int PQCLEAN_MLKEM512_CLEAN_indcpa_dec(uint8_t mu[KYBER_INDCPA_MSGBYTES], uint8_t mur[KYBER_INDCPA_MSGBYTES],
                                        const uint8_t c[KYBER_INDCPA_BYTES],
                                        const uint8_t sk[KYBER_INDCPA_SECRETKEYBYTES],
                                        const uint8_t rsk[KYBER_INDCPA_SECRETKEYBYTES])
 {
-    polyvecEll b, skpv, rskpv;
-    poly vstatic, veph, mp;
     uint8_t delta[KYBER_CTEPHBYTES];
+    struct rebar_dec_ws *w = rebar_ws_alloc(sizeof(*w));
 
-    unpack_ciphertext_static(&b, &vstatic, c);
-    unpack_sk(&skpv, sk);
-    unpack_sk(&rskpv, rsk);
+    if (!w) {
+        return -1;
+    }
 
-    PQCLEAN_MLKEM512_CLEAN_polyvecEll_ntt(&b);
+    unpack_ciphertext_static(&w->b, &w->vstatic, c);
+    unpack_sk(&w->skpv, sk);
+    unpack_sk(&w->rskpv, rsk);
+
+    PQCLEAN_MLKEM512_CLEAN_polyvecEll_ntt(&w->b);
 
     // Decrypt static ciphertext
-    PQCLEAN_MLKEM512_CLEAN_polyvecEll_basemul_acc_montgomery(&mp, &skpv, &b);
-    PQCLEAN_MLKEM512_CLEAN_poly_invntt_tomont(&mp);
+    PQCLEAN_MLKEM512_CLEAN_polyvecEll_basemul_acc_montgomery(&w->mp, &w->skpv, &w->b);
+    PQCLEAN_MLKEM512_CLEAN_poly_invntt_tomont(&w->mp);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_sub(&mp, &vstatic, &mp);
-    PQCLEAN_MLKEM512_CLEAN_poly_reduce(&mp);
+    PQCLEAN_MLKEM512_CLEAN_poly_sub(&w->mp, &w->vstatic, &w->mp);
+    PQCLEAN_MLKEM512_CLEAN_poly_reduce(&w->mp);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_tomsg(mu, &mp);
+    PQCLEAN_MLKEM512_CLEAN_poly_tomsg(mu, &w->mp);
 
     // Decrypt ephemeral ciphertext
     prf(delta, KYBER_CTEPHBYTES, mu, 'd');
-    unpack_ciphertext_ephemeral(&veph, c, delta);
+    unpack_ciphertext_ephemeral(&w->veph, c, delta);
 
-    PQCLEAN_MLKEM512_CLEAN_polyvecEll_basemul_acc_montgomery(&mp, &rskpv, &b);
-    PQCLEAN_MLKEM512_CLEAN_poly_invntt_tomont(&mp);
+    PQCLEAN_MLKEM512_CLEAN_polyvecEll_basemul_acc_montgomery(&w->mp, &w->rskpv, &w->b);
+    PQCLEAN_MLKEM512_CLEAN_poly_invntt_tomont(&w->mp);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_sub(&mp, &veph, &mp);
-    PQCLEAN_MLKEM512_CLEAN_poly_reduce(&mp);
+    PQCLEAN_MLKEM512_CLEAN_poly_sub(&w->mp, &w->veph, &w->mp);
+    PQCLEAN_MLKEM512_CLEAN_poly_reduce(&w->mp);
 
-    PQCLEAN_MLKEM512_CLEAN_poly_tomsg(mur, &mp);
+    PQCLEAN_MLKEM512_CLEAN_poly_tomsg(mur, &w->mp);
+
+    rebar_ws_free(w, sizeof(*w));
+    return 0;
 }
