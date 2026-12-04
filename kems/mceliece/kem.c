@@ -3,11 +3,15 @@
 #include "crypto_kem_mceliece.h"
 
 void NS(kem_init)(struct NS(kem_buffer)* buf) {
+   kernel_fpu_begin(); /* mcbuf.o is built with AVX2 */
    init_mcbuf(&buf->buf);
+   kernel_fpu_end();
 }
 
 void NS(kem_clear)(struct NS(kem_buffer)* buf) {
+   kernel_fpu_begin(); /* mcbuf.o is built with AVX2 */
    clear_mcbuf(&buf->buf);
+   kernel_fpu_end();
 }
 
 

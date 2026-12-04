@@ -71,7 +71,7 @@ LDFLAGS += -Wl,--major-os-version=6 -Wl,--minor-os-version=1 -Wl,--major-subsyst
 # The use of -Wl,/delayload: here implies we're using llvm-mingw
 LDFLAGS += -Wl,/delayload:ws2_32.dll -Wl,/delayload:setupapi.dll -Wl,/delayload:ole32.dll -Wl,/delayload:advapi32.dll
 VERSION := $(patsubst "%",%,$(filter "%",$(file < version.h)))
-wg: wincompat/libc.o wincompat/init.o wincompat/loader.o wincompat/resources.o
+WG_EXTRA_OBJS += wincompat/libc.o wincompat/init.o wincompat/loader.o wincompat/resources.o
 wincompat/resources.o: wincompat/resources.rc wincompat/manifest.xml
 	$(WINDRES) -DVERSION_STR=$(VERSION) -O coff -c 65001 -i $< -o $@
 endif
@@ -91,12 +91,35 @@ WINDRES := @a() { echo "  WINDRES $${@: -1}"; $(WINDRES) "$$@"; }; a
 endif
 
 
+# The KEM/RKEM sources are shared with the kernel module through symlinks, so
+# objects are built out of tree, one directory per kem+rkem combination. This
+# keeps kernel and tools objects apart and makes switching the kem/rkem
+# symlinks safe without forcing a rebuild (make -B).
+PQWG_COMBO := $(notdir $(realpath kem))+$(notdir $(realpath rkem))
+PQWG_OBJDIR := .obj/$(PQWG_COMBO)
+
 include $(PWD)/kem/Kbuild.include
 include $(PWD)/rkem/Kbuild.include
 
-wg: $(sort $(patsubst %.c,%.o,$(wildcard *.c))) $(wireguard-y)
+pqwg_objs := $(addprefix $(PQWG_OBJDIR)/,$(sort $(patsubst %.c,%.o,$(wildcard *.c)) $(wireguard-y)))
+
+# COMPILE.c is expanded early above, so spell out the flags here to honour
+# target-specific CPPFLAGS set by the kem/rkem Kbuild.include files.
+$(PQWG_OBJDIR)/%.o: %.c
+	@mkdir -p $(@D)
+	@echo "  CC      $@"
+	@$(CC) $(CFLAGS) $(CPPFLAGS) $(TARGET_ARCH) -c -o $@ $<
+
+$(PQWG_OBJDIR)/wg: $(pqwg_objs) $(WG_EXTRA_OBJS)
+	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+
+wg: $(PQWG_OBJDIR)/wg FORCE
+	@cmp -s $< $@ || cp -f $< $@
+
+FORCE:
 
 clean:
+	$(RM) -r .obj
 	$(RM) wg *.o *.d $(wildcard wincompat/*.o wincompat/*.lib wincompat/*.dll)
 
 install: wg
@@ -117,7 +140,8 @@ check: clean
 	scan-build --html-title=wireguard-tools -maxloop 100 --view --keep-going $(MAKE) wg
 
 all: wg
-.DEFAULT_GOAL: all
-.PHONY: clean install check
+.DEFAULT_GOAL := all
+.PHONY: clean install check FORCE
 
 -include *.d
+-include $(shell find $(PQWG_OBJDIR) -name '*.d' 2>/dev/null)

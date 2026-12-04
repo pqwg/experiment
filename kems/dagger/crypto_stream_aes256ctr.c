@@ -241,7 +241,7 @@ const unsigned char *k
 #define LOOP(iter)                                       \
   int lb = iter * 16;                                    \
   for (i = 0 ; i < outlen ; i+= lb) {                    \
-    ALIGN16 unsigned char outni[lb];       \
+    ALIGN16 unsigned char outni[iter * 16];              \
     aesni_encrypt##iter(outni, n2, (__m128i*)rkeys);     \
     unsigned long long mj = lb;                          \
     if ((i+mj)>=outlen)                                  \

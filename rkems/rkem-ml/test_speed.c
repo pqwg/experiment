@@ -9,7 +9,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
+
+/* Not assert(): the checked calls must still run under -DNDEBUG */
+#define CHECK(x)                                                    \
+  do {                                                              \
+    if (!(x)) {                                                     \
+      fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #x); \
+      exit(EXIT_FAILURE);                                           \
+    }                                                               \
+  } while (0)
 
 #include "rkem.h"
 
@@ -69,12 +77,12 @@ int main(void)
     printf("RKEM_SHARED_SECRET_BYTES\t= %d\n", RKEM_SHARED_SECRET_BYTES);
 
     //  === keygen ===
-    assert(rkem_static_keygen(pk, sk) == 0);
-    assert(rkem_ephemeral_keygen(rpk, rsk, pk, NULL) == 0);
-    assert(rkem_encapsulate(ss, ct, pk, rpk, NULL) == 0);
-    assert(rkem_decapsulate(ss2, ct, sk, rsk, NULL) == 0);
+    CHECK(rkem_static_keygen(pk, sk));
+    CHECK(rkem_ephemeral_keygen(rpk, rsk, pk, NULL));
+    CHECK(rkem_encapsulate(ss, ct, pk, rpk, NULL));
+    CHECK(rkem_decapsulate(ss2, ct, sk, rsk, NULL));
 
-    assert(0 == memcmp(ss, ss2, RKEM_SHARED_SECRET_BYTES));
+    CHECK(0 == memcmp(ss, ss2, RKEM_SHARED_SECRET_BYTES));
 
 #ifdef BENCH_TIMEOUT
     to = BENCH_TIMEOUT;

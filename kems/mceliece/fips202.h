@@ -19,37 +19,37 @@
 
 // Context for incremental API
 typedef struct {
-  uint64_t ctx[PQC_SHAKEINCCTX_BYTES];
+  uint64_t ctx[PQC_SHAKEINCCTX_BYTES / sizeof(uint64_t)];
 } shake128incctx;
 
 // Context for non-incremental API
 typedef struct {
-  uint64_t ctx[PQC_SHAKECTX_BYTES];
+  uint64_t ctx[PQC_SHAKECTX_BYTES / sizeof(uint64_t)];
 } shake128ctx;
 
 // Context for incremental API
 typedef struct {
-  uint64_t ctx[PQC_SHAKEINCCTX_BYTES];
+  uint64_t ctx[PQC_SHAKEINCCTX_BYTES / sizeof(uint64_t)];
 } shake256incctx;
 
 // Context for non-incremental API
 typedef struct {
-  uint64_t ctx[PQC_SHAKECTX_BYTES];
+  uint64_t ctx[PQC_SHAKECTX_BYTES / sizeof(uint64_t)];
 } shake256ctx;
 
 // Context for incremental API
 typedef struct {
-  uint64_t ctx[PQC_SHAKEINCCTX_BYTES];
+  uint64_t ctx[PQC_SHAKEINCCTX_BYTES / sizeof(uint64_t)];
 } sha3_256incctx;
 
 // Context for incremental API
 typedef struct {
-  uint64_t ctx[PQC_SHAKEINCCTX_BYTES];
+  uint64_t ctx[PQC_SHAKEINCCTX_BYTES / sizeof(uint64_t)];
 } sha3_384incctx;
 
 // Context for incremental API
 typedef struct {
-  uint64_t ctx[PQC_SHAKEINCCTX_BYTES];
+  uint64_t ctx[PQC_SHAKEINCCTX_BYTES / sizeof(uint64_t)];
 } sha3_512incctx;
 
 /* Initialize the state and absorb the provided input.

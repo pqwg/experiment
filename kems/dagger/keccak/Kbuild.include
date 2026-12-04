@@ -1,1 +1,4 @@
-wireguard-y += kems/dagger/keccak/KeccakSpongeWidth1600.o kems/dagger/keccak/KeccakP-1600-opt64.o
+pqwg_dagger_keccak_objs := KeccakSpongeWidth1600.o KeccakP-1600-opt64.o
+# Needs the compiler's <stddef.h>; no SIMD flags (see ../Kbuild.include)
+$(foreach o,$(pqwg_dagger_keccak_objs),$(eval CFLAGS_kems/dagger/keccak/$(o) += -isystem $(shell $(CC) -print-file-name=include) -Wno-missing-prototypes))
+wireguard-y += $(addprefix kems/dagger/keccak/,$(pqwg_dagger_keccak_objs))

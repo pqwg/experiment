@@ -32,7 +32,7 @@ void pol_mul(uint16_t* a, uint16_t* b, uint16_t* res, uint16_t p, uint32_t n,
 
 static void karatsuba_simple(const uint16_t* a_1,const uint16_t* b_1, uint16_t* result_final){//uses 10 registers
 
-	uint16_t N=64;
+	enum { N = 64 };
 	uint16_t d01[N/2-1];
 	uint16_t d0123[N/2-1];
 	uint16_t d23[N/2-1];
