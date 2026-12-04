@@ -1,8 +1,16 @@
 #include "rkem.h"
-#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Not assert(): the checked calls must still run under -DNDEBUG */
+#define CHECK(x)                                                    \
+  do {                                                              \
+    if (!(x)) {                                                     \
+      fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #x); \
+      exit(EXIT_FAILURE);                                           \
+    }                                                               \
+  } while (0)
 
 int main(int argc, char **argv) {
   (void)argc;
@@ -32,10 +40,11 @@ int main(int argc, char **argv) {
     memset(ss1, 0, RKEM_SHARED_SECRET_BYTES);
     memset(ss2, 0xFF, RKEM_SHARED_SECRET_BYTES);
 
-    assert(rkem_static_keygen(pk, sk) == 0);
-    assert(rkem_ephemeral_keygen(rpk, rsk, pk, NULL) == 0);
-    assert(rkem_encapsulate(ss1, ct, pk, rpk, NULL) == 0);
-    assert(rkem_decapsulate(ss2, ct, sk, rsk, NULL) == 0);
+    /* rkem_* return nonzero on success */
+    CHECK(rkem_static_keygen(pk, sk));
+    CHECK(rkem_ephemeral_keygen(rpk, rsk, pk, NULL));
+    CHECK(rkem_encapsulate(ss1, ct, pk, rpk, NULL));
+    CHECK(rkem_decapsulate(ss2, ct, sk, rsk, NULL));
 
 #ifdef PRINT_DEBUG
     for (size_t i = 0; i < RKEM_SHARED_SECRET_BYTES; ++i) {
@@ -48,7 +57,12 @@ int main(int argc, char **argv) {
     printf("\n");
 #endif
 
-    assert(0 == memcmp(ss1, ss2, RKEM_SHARED_SECRET_BYTES));
+    CHECK(0 == memcmp(ss1, ss2, RKEM_SHARED_SECRET_BYTES));
+
+    /* A tampered ciphertext must yield a different (implicit-reject) key */
+    ct[i % RKEM_CIPHERTEXT_BYTES] ^= 1;
+    CHECK(rkem_decapsulate(ss2, ct, sk, rsk, NULL));
+    CHECK(0 != memcmp(ss1, ss2, RKEM_SHARED_SECRET_BYTES));
 
     free(pk);
     free(sk);
